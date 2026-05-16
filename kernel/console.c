@@ -65,8 +65,9 @@ consolewrite(int user_src, uint64 src, int n)
     int nn = sizeof(buf);
     if(nn > n - i)
       nn = n - i;
-    if(either_copyin(buf, user_src, src+i, nn) == -1)
-      break;
+    if(either_copyin(buf, user_src, src+i, nn) == -1){
+  break;
+   }
     uartwrite(buf, nn);
     i += nn;
   }

@@ -179,6 +179,7 @@ UPROGS=\
 	$U/_cat\
 	$U/_echo\
 	$U/_forktest\
+        $U/_cowtest\
 	$U/_grep\
 	$U/_init\
 	$U/_kill\
@@ -229,10 +230,7 @@ UPROGS += \
 	$U/_lazytests
 endif
 
-ifeq ($(LAB),cow)
-UPROGS += \
-	$U/_cowtest
-endif
+
 
 ifeq ($(LAB),thread)
 UPROGS += \

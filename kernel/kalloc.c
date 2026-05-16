@@ -21,7 +21,43 @@ struct run {
 struct {
   struct spinlock lock;
   struct run *freelist;
+  int ref_count[(PHYSTOP - KERNBASE) / PGSIZE];
 } kmem;
+
+int
+pa2index(uint64 pa)
+{
+  return (pa - KERNBASE) / PGSIZE;
+}
+
+int
+kgetref(uint64 pa)
+{
+  int ref;
+
+  acquire(&kmem.lock);
+  ref = kmem.ref_count[pa2index(pa)];
+  release(&kmem.lock);
+
+  return ref;
+}
+
+void
+kaddref(uint64 pa)
+{
+  acquire(&kmem.lock);
+  kmem.ref_count[pa2index(pa)]++;
+  release(&kmem.lock);
+}
+
+void
+ksubref(uint64 pa)
+{
+  acquire(&kmem.lock);
+  if(kmem.ref_count[pa2index(pa)] > 0)
+    kmem.ref_count[pa2index(pa)]--;
+  release(&kmem.lock);
+}
 
 void
 kinit()
@@ -30,21 +66,18 @@ kinit()
   freerange(end, (void*)PHYSTOP);
 }
 
-
 void
 freerange(void *pa_start, void *pa_end)
 {
   char *p;
+
   p = (char*)PGROUNDUP((uint64)pa_start);
   for(; p + PGSIZE <= (char*)pa_end; p += PGSIZE) {
+    kmem.ref_count[pa2index((uint64)p)] = 1;
     kfree(p);
   }
 }
 
-// Free the page of physical memory pointed at by pa,
-// which normally should have been returned by a
-// call to kalloc().  (The exception is when
-// initializing the allocator; see kinit above.)
 void
 kfree(void *pa)
 {
@@ -53,12 +86,20 @@ kfree(void *pa)
   if(((uint64)pa % PGSIZE) != 0 || (char*)pa < end || (uint64)pa >= PHYSTOP)
     panic("kfree");
 
+  acquire(&kmem.lock);
 
-#ifndef LAB_SYSCALL
-  // Fill with junk to catch dangling refs.
-  memset(pa, 1, PGSIZE);
-#endif
-  
+  if(kmem.ref_count[pa2index((uint64)pa)] > 1){
+    kmem.ref_count[pa2index((uint64)pa)]--;
+    release(&kmem.lock);
+    return;
+  }
+
+  kmem.ref_count[pa2index((uint64)pa)] = 0;
+
+  release(&kmem.lock);
+
+ // memset(pa, 1, PGSIZE);
+
   r = (struct run*)pa;
 
   acquire(&kmem.lock);
@@ -67,11 +108,6 @@ kfree(void *pa)
   release(&kmem.lock);
 }
 
-
-
-// Allocate one 4096-byte page of physical memory.
-// Returns a pointer that the kernel can use.
-// Returns 0 if the memory cannot be allocated.
 void *
 kalloc(void)
 {
@@ -79,14 +115,16 @@ kalloc(void)
 
   acquire(&kmem.lock);
   r = kmem.freelist;
-  if(r) {
+
+  if(r){
     kmem.freelist = r->next;
+    kmem.ref_count[pa2index((uint64)r)] = 1;
   }
+
   release(&kmem.lock);
-#ifndef LAB_SYSCALL
-  if(r)
-    memset((char*)r, 5, PGSIZE); // fill with junk
-#endif
+
+ // if(r)
+   // memset((char*)r, 5, PGSIZE);
+
   return (void*)r;
 }
-
